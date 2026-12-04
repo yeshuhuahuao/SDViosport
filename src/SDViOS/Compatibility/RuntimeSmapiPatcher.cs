@@ -57,7 +57,7 @@ namespace SDViOS.Compatibility
 
                 using var asm = AssemblyDefinition.ReadAssembly(new MemoryStream(smapiBytes), readerParams);
                 var mod = asm.MainModule;
-                bool modified = false;
+                bool modified = PatchConsoleEncoding(mod);
 
                 // 1. Neutralize SCore.Dispose (both parameterless and bool overloads)
                 var scoreType = mod.GetType("StardewModdingAPI.Framework.SCore");
@@ -139,6 +139,38 @@ namespace SDViOS.Compatibility
                 EngineLogger.LogError($"[RuntimeSmapiPatcher] Could not patch SMAPI assembly '{smapiDllPath}': {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
                 return smapiDllPath;
             }
+        }
+
+        private static bool PatchConsoleEncoding(ModuleDefinition module)
+        {
+            var logManager = module.GetType("StardewModdingAPI.Framework.Logging.LogManager");
+            if (logManager == null)
+                return false;
+
+            bool modified = false;
+            foreach (var method in logManager.Methods.Where(method => method.IsConstructor && method.HasBody))
+            {
+                foreach (var instruction in method.Body.Instructions)
+                {
+                    if (instruction.OpCode != OpCodes.Call ||
+                        instruction.Operand is not MethodReference target ||
+                        target.DeclaringType.FullName != "System.Console" ||
+                        (target.Name != "set_InputEncoding" && target.Name != "set_OutputEncoding") ||
+                        target.HasThis || target.ReturnType.MetadataType != MetadataType.Void ||
+                        target.Parameters.Count != 1 ||
+                        target.Parameters[0].ParameterType.FullName != "System.Text.Encoding")
+                        continue;
+
+                    // The static setter consumes one argument and returns void.
+                    // Preserve the stack effect and existing branch targets on iOS.
+                    instruction.OpCode = OpCodes.Pop;
+                    instruction.Operand = null;
+                    modified = true;
+                    EngineLogger.Log($"[RuntimeSmapiPatcher] Skipped unsupported Console.{target.Name}.");
+                }
+            }
+
+            return modified;
         }
 
         public static string EnsureGameRunnerPatched(string sdvDllPath)

@@ -2079,6 +2079,12 @@ namespace SDViOS.Loader
             {
                 Microsoft.Xna.Framework.Graphics.GraphicsDevice? currentGD = runner.GraphicsDevice;
                 var effectiveVC = vc ?? _activeGameVC;
+                var window = gameView?.Window ?? effectiveVC?.View?.Window;
+                var screen = window?.Screen ?? UIScreen.MainScreen;
+                var surface = window?.Bounds ?? gameView?.Bounds ?? screen.Bounds;
+                var scale = (double)screen.Scale;
+                int surfaceWidth = Math.Max(1, (int)Math.Round((double)surface.Width * scale));
+                int surfaceHeight = Math.Max(1, (int)Math.Round((double)surface.Height * scale));
                 if (plat != null && effectiveVC != null)
                 {
                     for (Type? t = plat.GetType(); t != null; t = t.BaseType)
@@ -2206,10 +2212,10 @@ namespace SDViOS.Loader
                         isFsProp?.SetValue(gdm, true);
 
                         var pbbwProp = gdmType.GetProperty("PreferredBackBufferWidth", BindingFlags.Public | BindingFlags.Instance);
-                        pbbwProp?.SetValue(gdm, 1792);
+                        pbbwProp?.SetValue(gdm, surfaceWidth);
 
                         var pbbhProp = gdmType.GetProperty("PreferredBackBufferHeight", BindingFlags.Public | BindingFlags.Instance);
-                        pbbhProp?.SetValue(gdm, 828);
+                        pbbhProp?.SetValue(gdm, surfaceHeight);
                     }
                     catch { }
 
@@ -2271,8 +2277,8 @@ namespace SDViOS.Loader
 
                                 if (pp != null)
                                 {
-                                    pp.BackBufferWidth = 1792;
-                                    pp.BackBufferHeight = 828;
+                                    pp.BackBufferWidth = surfaceWidth;
+                                    pp.BackBufferHeight = surfaceHeight;
                                     pp.BackBufferFormat = Microsoft.Xna.Framework.Graphics.SurfaceFormat.Color;
                                     pp.DepthStencilFormat = Microsoft.Xna.Framework.Graphics.DepthFormat.Depth24Stencil8;
                                     pp.IsFullScreen = true;
@@ -2374,8 +2380,8 @@ namespace SDViOS.Loader
                         if (lmwField != null)
                         {
                             currentGD = runner.GraphicsDevice ?? (gdm as GraphicsDeviceManager)?.GraphicsDevice;
-                            int targetW = (currentGD != null && currentGD.PresentationParameters.BackBufferWidth > 0) ? currentGD.PresentationParameters.BackBufferWidth : 1792;
-                            int targetH = (currentGD != null && currentGD.PresentationParameters.BackBufferHeight > 0) ? currentGD.PresentationParameters.BackBufferHeight : 828;
+                            int targetW = (currentGD != null && currentGD.PresentationParameters.BackBufferWidth > 0) ? currentGD.PresentationParameters.BackBufferWidth : surfaceWidth;
+                            int targetH = (currentGD != null && currentGD.PresentationParameters.BackBufferHeight > 0) ? currentGD.PresentationParameters.BackBufferHeight : surfaceHeight;
 
                             var rect = (Rectangle)(lmwField.GetValue(inst) ?? Rectangle.Empty);
                             if (rect.Width <= 0 || rect.Height <= 0 || (rect.Width == 896 && targetW > 896))
@@ -2440,8 +2446,8 @@ namespace SDViOS.Loader
                         currentGD = runner.GraphicsDevice ?? (gdm as GraphicsDeviceManager)?.GraphicsDevice;
                         if (currentGD != null)
                         {
-                            int targetW = currentGD.PresentationParameters.BackBufferWidth > 0 ? currentGD.PresentationParameters.BackBufferWidth : 1792;
-                            int targetH = currentGD.PresentationParameters.BackBufferHeight > 0 ? currentGD.PresentationParameters.BackBufferHeight : 828;
+                            int targetW = currentGD.PresentationParameters.BackBufferWidth > 0 ? currentGD.PresentationParameters.BackBufferWidth : surfaceWidth;
+                            int targetH = currentGD.PresentationParameters.BackBufferHeight > 0 ? currentGD.PresentationParameters.BackBufferHeight : surfaceHeight;
 
                             var screenProp = instType.GetProperty("screen", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                             var screenField = instType.GetField("_screen", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
@@ -2493,7 +2499,7 @@ namespace SDViOS.Loader
                                 }
                             }
 
-                            // 4b. Synchronize Game1.viewport, Game1.uiViewport, and activeClickableMenu to full Retina resolution (1792x828)
+                            // 4b. Synchronize Game1.viewport, Game1.uiViewport, and activeClickableMenu to the active drawing surface
                             if (game1Type != null)
                             {
                                 if (!_windowSizeSynchronized)
@@ -2588,8 +2594,8 @@ namespace SDViOS.Loader
                         {
                             int vpW = Math.Max(currentGD.PresentationParameters.BackBufferWidth, currentGD.PresentationParameters.BackBufferHeight);
                             int vpH = Math.Min(currentGD.PresentationParameters.BackBufferWidth, currentGD.PresentationParameters.BackBufferHeight);
-                            if (vpW <= 0) vpW = 1792;
-                            if (vpH <= 0) vpH = 828;
+                            if (vpW <= 0) vpW = surfaceWidth;
+                            if (vpH <= 0) vpH = surfaceHeight;
 
                             if (currentGD.Viewport.Width < currentGD.Viewport.Height)
                             {

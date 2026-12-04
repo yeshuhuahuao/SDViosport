@@ -57,7 +57,7 @@ namespace SDViOS.Compatibility
 
                 using var asm = AssemblyDefinition.ReadAssembly(new MemoryStream(smapiBytes), readerParams);
                 var mod = asm.MainModule;
-                bool modified = PatchConsoleEncoding(mod);
+                bool modified = PatchConsoleCompatibility(mod);
 
                 // 1. Neutralize SCore.Dispose (both parameterless and bool overloads)
                 var scoreType = mod.GetType("StardewModdingAPI.Framework.SCore");
@@ -141,24 +141,42 @@ namespace SDViOS.Compatibility
             }
         }
 
-        private static bool PatchConsoleEncoding(ModuleDefinition module)
+        private static bool PatchConsoleCompatibility(ModuleDefinition module)
         {
             var logManager = module.GetType("StardewModdingAPI.Framework.Logging.LogManager");
             if (logManager == null)
                 return false;
 
             bool modified = false;
-            foreach (var method in logManager.Methods.Where(method => method.IsConstructor && method.HasBody))
+            foreach (var method in logManager.Methods.Where(method => method.HasBody))
             {
+                if (method.Name == "PressAnyKeyToExit" && method.ReturnType.MetadataType == MetadataType.Void)
+                {
+                    if (method.Body.Instructions.Count == 1 && method.Body.Instructions[0].OpCode == OpCodes.Ret)
+                        continue;
+
+                    method.Body.ExceptionHandlers.Clear();
+                    method.Body.Instructions.Clear();
+                    method.Body.GetILProcessor().Emit(OpCodes.Ret);
+                    modified = true;
+                    EngineLogger.Log("[RuntimeSmapiPatcher] Disabled console key wait on exit.");
+                    continue;
+                }
+
                 foreach (var instruction in method.Body.Instructions)
                 {
                     if (instruction.OpCode != OpCodes.Call ||
                         instruction.Operand is not MethodReference target ||
                         target.DeclaringType.FullName != "System.Console" ||
-                        (target.Name != "set_InputEncoding" && target.Name != "set_OutputEncoding") ||
                         target.HasThis || target.ReturnType.MetadataType != MetadataType.Void ||
-                        target.Parameters.Count != 1 ||
-                        target.Parameters[0].ParameterType.FullName != "System.Text.Encoding")
+                        target.Parameters.Count != 1)
+                        continue;
+
+                    string parameterType = target.Parameters[0].ParameterType.FullName;
+                    bool encodingSetter = (target.Name == "set_InputEncoding" || target.Name == "set_OutputEncoding")
+                        && parameterType == "System.Text.Encoding";
+                    bool titleSetter = target.Name == "set_Title" && parameterType == "System.String";
+                    if (!encodingSetter && !titleSetter)
                         continue;
 
                     // The static setter consumes one argument and returns void.
